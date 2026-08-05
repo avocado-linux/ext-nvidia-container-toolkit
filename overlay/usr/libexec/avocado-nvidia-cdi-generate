@@ -1,0 +1,38 @@
+#!/bin/sh
+# Generate the NVIDIA CDI spec, then downgrade it to a form docker 25.0.9's
+# bundled CDI parser accepts.
+#
+# nvidia-ctk (1.19.x) emits CDI spec 0.7.0 whose per-device containerEdits carry
+# `additionalGids` -- a field added in CDI spec 0.6.0. docker 25.0.9 ships an
+# older container-device-interface library that rejects the unknown field and
+# drops the ENTIRE spec, so `docker run --device nvidia.com/gpu=all` fails with
+# "unresolvable CDI devices nvidia.com/gpu=all". additionalGids is the only
+# >=0.6.0 construct nvidia-ctk adds for GPUs, and nvidia-ctk has no flag to pin an
+# older spec version -- so strip just that block (its key + deeper list items,
+# indentation-scoped so the next device's `- name:` entry is untouched) and pin
+# cdiVersion back to 0.5.0. nvidia-smi still runs; additionalGids only matters for
+# non-root containers needing the video/render groups.
+#
+# Remove this shim once the packaged docker ships a CDI parser that understands
+# spec >= 0.6.0.
+set -eu
+
+out="${1:-/var/run/cdi/nvidia.yaml}"
+# Generate to a temp OUTSIDE the CDI scan dir, with a .yaml suffix:
+#  - docker scans the whole /run/cdi directory, so a leftover temp there would be
+#    parsed too and re-introduce the additionalGids error;
+#  - nvidia-ctk appends ".yaml" to any --output not already ending in a known
+#    extension (so "$out.tmp" silently becomes "$out.tmp.yaml").
+tmp="/run/avocado-nvidia-cdi.gen.yaml"
+
+mkdir -p "$(dirname "$out")"
+/usr/bin/nvidia-ctk cdi generate --mode=nvml --output="$tmp"
+
+awk '
+  function ind(s){ match(s, /^ */); return RLENGTH }
+  /^[ ]*additionalGids:/ { ai = ind($0); skip = 1; next }
+  skip == 1 { if (ind($0) > ai) next; else skip = 0 }
+  { print }
+' "$tmp" | sed 's/^cdiVersion:.*/cdiVersion: 0.5.0/' > "$out"
+
+rm -f "$tmp"

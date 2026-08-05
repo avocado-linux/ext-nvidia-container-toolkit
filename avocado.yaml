@@ -1,0 +1,51 @@
+supported_targets:
+  - intel-x86-64-v3
+
+extensions:
+  avocado-ext-nvidia-container-toolkit:
+    version: 1.19.1
+    release: r0
+    summary: NVIDIA Container Toolkit (CDI) for GPU-in-docker on x86-64
+    description: >
+      Enables discrete NVIDIA GPU access from containers via the Container
+      Device Interface (CDI). Ships the nvidia-ctk / nvidia-cdi-hook binaries,
+      enables CDI in the Docker daemon, and generates a CDI spec at boot so
+      `docker run --device nvidia.com/gpu=all ...` injects the host GPU driver
+      (libcuda, libnvidia-ml, /dev/nvidia*) into containers. Requires the base
+      image to provide the NVIDIA driver and a CDI-capable Docker (moby 25+).
+      No libnvidia-container / nvidia-container-runtime needed in CDI mode.
+    license: Apache-2.0
+    url: https://github.com/NVIDIA/nvidia-container-toolkit
+    vendor: Avocado Linux <info@avocadolinux.org>
+
+    types:
+      - sysext
+      - confext
+
+    # Binaries (sysext) + /etc/docker/daemon.json (confext).
+    overlay: overlay
+
+    enable_services:
+      - nvidia-cdi-generate.service
+
+    packages:
+      nvidia-container-toolkit:
+        compile: nvct-fetch
+        install: nvct-install.sh
+
+    # Host (nativesdk) tools used by the compile step to extract the .deb (an ar
+    # archive) and its data.tar.zst payload: ar (binutils) + zstd. These belong
+    # in the extension's SDK host environment -- NOT sdk.compile.<n>.packages,
+    # which installs into the target sysroot (wrong arch for nativesdk).
+    sdk:
+      packages:
+        nativesdk-binutils: '*'
+        nativesdk-zstd: '*'
+
+sdk:
+  image: docker.io/avocadolinux/sdk:{{ env.AVOCADO_DISTRO_RELEASE }}
+
+  compile:
+    nvct-fetch:
+      compile: nvct-fetch.sh
+      clean: nvct-clean.sh
