@@ -1,0 +1,23 @@
+[Unit]
+Description=Generate NVIDIA CDI specification
+Documentation=https://github.com/NVIDIA/nvidia-container-toolkit
+# The CDI spec lists host-specific driver libraries and device nodes, so it must
+# be (re)generated on the target at every boot -- not baked into the image.
+After=local-fs.target
+Before=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# /var/run is a writable tmpfs; docker scans /var/run/cdi and /etc/cdi.
+ExecStartPre=/bin/mkdir -p /var/run/cdi
+# Ensure the /dev/nvidia* nodes exist before NVML enumeration (harmless if the
+# udev rules / module autoload already created them).
+ExecStartPre=-/usr/bin/nvidia-modprobe -c 0 -u
+# Generates the spec AND downgrades it for docker 25.0.9's older CDI parser
+# (strips the >=0.6.0 additionalGids field, pins cdiVersion 0.5.0). See the shim.
+ExecStart=/usr/libexec/avocado-nvidia-cdi-generate /var/run/cdi/nvidia.yaml
+
+[Install]
+WantedBy=multi-user.target
